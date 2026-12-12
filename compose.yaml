@@ -1,0 +1,100 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: parkups-db
+    env_file: .env
+    volumes:
+      - parkups-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - parkups-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  central:
+    build:
+      context: .
+      dockerfile: central/Dockerfile
+    container_name: parkups-central
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      PORT_TCP: "5000"
+      PORT_ADMIN: "5001"
+      PORT_UDP: "6000"
+    ports:
+      - "5001:5001/tcp"
+      - "6000:6000/udp"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - parkups-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 5000), 2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  garita:
+    build:
+      context: .
+      dockerfile: garita/Dockerfile
+    env_file: .env
+    environment:
+      CENTRAL_HOST: central
+      PORT_TCP: "5000"
+      PORT_UDP: "6000"
+      ZONA: B
+      TASA: "20"
+    depends_on:
+      central:
+        condition: service_healthy
+    networks:
+      - parkups-net
+    restart: unless-stopped
+
+  panel:
+    build:
+      context: .
+      dockerfile: panel/Dockerfile
+    container_name: parkups-panel
+    env_file: .env
+    environment:
+      CENTRAL_HOST: central
+      PORT_UDP: "6000"
+    depends_on:
+      central:
+        condition: service_healthy
+    networks:
+      - parkups-net
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: .
+      dockerfile: admin/Dockerfile
+    env_file: .env
+    environment:
+      CENTRAL_HOST: central
+      PORT_ADMIN: "5001"
+    depends_on:
+      central:
+        condition: service_healthy
+    networks:
+      - parkups-net
+    profiles:
+      - cli
+
+networks:
+  parkups-net:
+    driver: bridge
+
+volumes:
+  parkups-data:

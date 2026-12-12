@@ -1,0 +1,49 @@
+@startuml diagrama_despliegue_e3
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+
+title Diagrama de Despliegue de Contenedores - ParkUPS (Entregable 3)
+
+node "Host Windows / Linux (Docker Engine)" as Host {
+
+    node "Red Bridge: parkups-net (DNS interno)" as RedDocker #F8F9F9 {
+
+        node "Contenedor: parkups-db\n(postgres:16-alpine)" as C_DB {
+            database "PostgreSQL 16\nTabla: eventos_parqueo" as DB
+        }
+
+        node "Contenedor: parkups-central\n(python:3.12-slim | user: appuser)" as C_Central {
+            component "servidor.py\n(TCP/UDP + psycopg)" as Srv
+        }
+
+        node "Réplicas Contenedor: garita (xN)\n(python:3.12-slim | user: appuser)" as C_Garita {
+            component "simulador_garita.py\n(ID: G-<hostname>)" as Gar
+        }
+
+        node "Contenedor: parkups-panel\n(python:3.12-slim | user: appuser)" as C_Panel {
+            component "panel_ocupacion.py" as Pan
+        }
+
+        node "Contenedor Bajo Demanda: admin\n(profile: cli | --rm)" as C_Admin #EBF5FB {
+            component "cliente_admin.py" as Adm
+        }
+    }
+
+    storage "Volumen Nombrado:\nparkups-data\n(/var/lib/postgresql/data)" as Vol
+
+    component "Cliente Admin Externo\n(Host PowerShell)" as ExtAdmin #FEF9E7
+    component "Panel Externo\n(Host PowerShell)" as ExtPanel #FEF9E7
+}
+
+' Conexiones internas
+Srv -down-> DB : TCP 5432 (interno)\nPersistencia e Historial
+DB -down- Vol : Montaje persistente
+Gar -right-> Srv : TCP 5000 (interno) EVENTO\nUDP 6000 (interno) LATIDO
+Srv -down-> Pan : UDP 6000 (interno)\nPush ESTADO (seq)
+Adm -up-> Srv : TCP 5001 (interno)\nComandos Admin
+
+' Conexiones externas via puertos publicados
+ExtAdmin -up-> Srv : TCP 5001:5001/tcp\n(Puerto publicado)
+ExtPanel <-up- Srv : UDP 6000:6000/udp\n(Puerto publicado)
+
+@enduml
